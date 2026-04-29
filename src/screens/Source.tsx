@@ -156,6 +156,10 @@ export const Source: React.FC = () => {
               onSubmit={onArchivePathSubmit}
             />
           </Box>
+          <Box marginTop={1}>
+            <Text color="yellow">⚠ Archive mode can't detect your pinned tweet automatically.</Text>
+          </Box>
+          <Text dimColor>  Manually spare it on the Preview screen (space toggles individual rows).</Text>
           {errorMessage && <Box marginTop={1}><Text color="red">{errorMessage}</Text></Box>}
         </Box>
       </AppShell>
@@ -166,15 +170,16 @@ export const Source: React.FC = () => {
     <AppShell step="Source" hints="↑/↓ select · enter confirm">
       <Box flexDirection="column">
         <Text>Where should we read your tweets from?</Text>
-        <Box marginTop={1}>
-          <Text dimColor>X charges API credits per call. Archive reads from a local file — no credits used.</Text>
+        <Box marginTop={1} flexDirection="column">
+          <Text dimColor>X Pay-Per-Use charges $0.001 per tweet returned by the API.</Text>
+          <Text dimColor>Reading 3,200 tweets ≈ $3.21. Archive mode reads a local file for $0.</Text>
         </Box>
         <Box marginTop={1}>
           <Menu
             items={[
-              { label: 'Archive file (tweets.js) — full history, no credits used', value: 'archive' },
-              { label: 'Live API (last ~3200 tweets) — uses X API credits', value: 'api' },
-              { label: 'Both — combined and deduped (uses credits)', value: 'both' },
+              { label: 'Archive file (tweets.js) — full history, $0 in API reads', value: 'archive' },
+              { label: 'Live API — last ~3,200 tweets, ~$3.21 in API reads', value: 'api' },
+              { label: 'Both — combined and deduped (uses API credits)', value: 'both' },
             ]}
             onSelect={onPick}
           />

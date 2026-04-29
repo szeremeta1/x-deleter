@@ -4,7 +4,7 @@ import { AppShell } from '../components/AppShell.js';
 import { TextField } from '../components/TextField.js';
 import { useApp } from '../store/state.js';
 import { filterTweets } from '../filters/apply.js';
-import { estimateDuration } from '../utils/format.js';
+import { estimateDeleteCost, estimateDuration, fmtUsd } from '../utils/format.js';
 
 const COUNTDOWN_THRESHOLD = 1000;
 const COUNTDOWN_SECONDS = 5;
@@ -64,10 +64,20 @@ export const Confirm: React.FC = () => {
           </Text>
         </Box>
 
-        <Box>
+        <Box flexDirection="column">
+          {dryRun ? (
+            <Text dimColor>
+              Dry-run mode — no API calls, no charges. Audit log will record planned deletes.
+            </Text>
+          ) : (
+            <Text color="yellow">
+              Estimated X API cost: $0.01 × {willDelete.length.toLocaleString()} ={' '}
+              <Text bold>{fmtUsd(estimateDeleteCost(willDelete.length))}</Text>
+              <Text dimColor> (Pay-Per-Use, $0.01 per DELETE call)</Text>
+            </Text>
+          )}
           <Text dimColor>
-            At ~17 deletes/day (free tier), this will take ~{estimateDuration(willDelete.length, 86400 / 17)}.
-            With Basic tier, ~{estimateDuration(willDelete.length, 2)}.
+            Pacing: at 2s/delete this run takes ~{estimateDuration(willDelete.length, 2)}.
           </Text>
         </Box>
 

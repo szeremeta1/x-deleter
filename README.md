@@ -34,7 +34,7 @@ Built with **Node + TypeScript + [Ink](https://github.com/vadimdemedes/ink)** (R
 - [Creating your X developer app](#creating-your-x-developer-app)
 - [Filter reference](#filter-reference)
 - [Safety rails](#safety-rails)
-- [Rate limits and credits](#rate-limits-and-credits)
+- [Pricing — what x-deleter actually costs you](#pricing--what-x-deleter-actually-costs-you)
 - [Where your data lives](#where-your-data-lives)
 - [Architecture](#architecture)
 - [Development](#development)
@@ -135,7 +135,7 @@ The first time through, **leave dry-run mode on** (default). Verify the audit lo
 
 ## Creating your X developer app
 
-1. Go to <https://developer.x.com/portal/dashboard> and create a new project + app (the free tier is fine for small cleanups).
+1. Go to <https://developer.x.com/portal/dashboard> and create a new project + app. (As of Feb 2026 there is no free tier for new accounts — you're on Pay-Per-Use. See [Pricing](#pricing--what-x-deleter-actually-costs-you) for what to expect.)
 2. In your app's **Settings**:
    - Set **App permissions** to **Read and write**.
    - Under **Authentication settings**, enable **OAuth 2.0**.
@@ -203,13 +203,52 @@ The `planned` line is written **before** the API call, so even if you abort mid-
 
 If your filter matches more than 1,000 tweets and you're not in dry-run, the Confirm screen forces a 5-second countdown before unlocking the `DELETE` text input. Plenty of time to think.
 
-## Rate limits and credits
+## Pricing — what x-deleter actually costs you
 
-As of 2026, X has moved most developer access to a **Pay Per Use credits model**. Every API call — read, write, delete — debits credits from your account. Free-tier accounts get a small monthly credit allotment; Basic ($200/mo) and Pro ($5000/mo) come with much larger pools or effectively unlimited usage for cleanup-sized runs. Check **Billing → Credits** in the [Developer Console](https://developer.x.com/portal/dashboard) to see your balance.
+X moved to a **Pay-Per-Use credits model** in February 2026. There is no longer a free tier for new developer accounts. Every API call is metered. The numbers below are pulled from [the X API pricing docs](https://docs.x.com/x-api/getting-started/pricing) and apply to most x-deleter users; check your Developer Console for your account-specific rate.
 
-If x-deleter hits a `402 CreditsDepleted` response, it stops gracefully and offers to switch you to **Archive mode**, which reads from your local `tweets.js` and burns zero credits. You'll still need credits to perform actual deletes (each `DELETE /tweets/:id` is one debit), but you can do filtering, previewing, and dry-runs entirely offline.
+| Operation | Endpoint x-deleter uses | Price | When |
+|-----------|------------------------|-------|------|
+| Owned read | `GET /2/users/:id/tweets` | **$0.001 per tweet returned** (a 100-tweet page costs $0.10) | Source = "Live API" or "Both" |
+| User read | `GET /2/users/me` | **$0.010 per call** (once per run, for pinned-tweet detection) | Live API or Both |
+| Interaction delete | `DELETE /2/tweets/:id` | **$0.010 per call** | Every real delete |
 
-Older tier-based rate limits (`x-rate-limit-remaining` headers) still exist on top of the credit system. After every API call, x-deleter reads those headers and sleeps until reset if you're near 0. Default delay between deletes is 2 s; you will not get 429'd into oblivion.
+**24-hour deduplication.** If you fetch the same tweet twice within 24 hours, X only charges you once. So aborting and resuming a fetch within a day is free for the already-fetched portion.
+
+### Worked example — purging 3,200 tweets
+
+| Step | Calls | Cost |
+|------|------:|-----:|
+| `GET /users/me` | 1 | $0.01 |
+| `GET /users/:id/tweets` (32 pages × 100 tweets) | 32 | $3.20 |
+| `DELETE /tweets/:id` × 3,200 | 3,200 | $32.00 |
+| **Total** | | **$35.21** |
+
+### Worked example — same purge but with **archive mode**
+
+You request a Twitter data archive at <https://x.com/settings/download_your_data> (free, takes ~24 h to be ready). x-deleter reads the `tweets.js` from disk:
+
+| Step | Calls | Cost |
+|------|------:|-----:|
+| Parse `tweets.js` locally | 0 | $0.00 |
+| `DELETE /tweets/:id` × 3,200 | 3,200 | $32.00 |
+| **Total** | | **$32.00** |
+
+You save the $3.21 in read charges *and* you can also touch tweets older than the API's 3,200-tweet ceiling.
+
+### Can it work for **completely** free?
+
+For reads — **yes**, if you use archive mode. For actual deletes via the API — **no**. Every `DELETE /2/tweets/:id` is a $0.01 debit and there's no batch endpoint, no free quota, no API workaround.
+
+The only zero-dollar way to delete X posts is to do it manually in the X mobile app or website. That's totally fine for ≤50 tweets. For anything more, the API at $0.01/delete is genuinely cheap compared to commercial services (TweetDelete et al. are ~$15/year subscriptions and use the same API underneath, so they're paying credits and reselling).
+
+### What x-deleter does to minimize your bill
+
+- **Archive mode skips all reads.** No `getMe`, no pagination — zero cents until you start deleting.
+- **Confirm screen shows the exact cost** before you can type `DELETE`.
+- **Dry-run mode** makes zero API calls. Use it freely to validate filters.
+- **Token refresh on 401** so a long fetch doesn't die at 2,400/3,200 and force you to re-pay for the first 2,400.
+- **Rate-limit pacing.** After every call, x-deleter reads `x-rate-limit-remaining` and sleeps until reset if you're near 0 — so you don't get 429'd and waste a billed call on an error response.
 
 ## Where your data lives
 
@@ -287,6 +326,11 @@ The Client Secret is wrong, or you didn't enable OAuth 2.0 in the X app settings
 ### "deleteTweet failed (404)"
 The tweet was already deleted — either by a prior run of this tool, manually, or by X. The audit log will mark these as failed; the tool continues.
 
+### "getUserTweets failed (401)" mid-fetch
+Your OAuth access token expired or was invalidated by X partway through the run. As of v0.1.x, x-deleter will automatically attempt one forced refresh on any 401 and retry the request — if you still see this error, the refresh token itself has expired (X allows up to 6 months) or X has revoked the app's authorization. Pick "Back to auth" and re-authorize.
+
+Note: thanks to X's 24-hour resource deduplication, if you re-run a fetch within a day, the tweets you already paid for are free the second time around.
+
 ### "X account out of API credits" / 402 CreditsDepleted
 X's Pay Per Use plan charges credits for every API call (reads included). When your balance hits zero, the tool stops gracefully and (on the Source screen) offers to switch to Archive mode, which runs entirely offline. Top up credits at **Billing → Credits** in the [Developer Console](https://developer.x.com/portal/dashboard) to keep deleting.
 
@@ -305,7 +349,8 @@ No. Those are different API surfaces and out of scope. Maybe in a v2.
 ## Limitations
 
 - **3,200-tweet ceiling on the live API.** You need a Twitter archive to touch older tweets. X provides this via Settings → Your account → Download an archive of your data (it can take ~24 hours to be ready).
-- **Free tier is slow.** ~17 deletes/day. Plan accordingly.
+- **Deletes always cost $0.01 each.** No batch endpoint, no free quota, no API workaround — see [Pricing](#pricing--what-x-deleter-actually-costs-you). Free reads are possible via archive mode; free deletes are not.
+- **Archive mode can't auto-spare your pinned tweet.** Manually exclude it on the Preview screen (the tool warns you about this when you pick archive).
 - **No undo.** Deletion is permanent. The tool's safety rails (dry-run, audit log, preview, countdown) are there because of this — use them.
 - **No scheduling.** This is a one-shot, foreground tool. If you want it to run nightly, wrap it in `cron` or `launchd`.
 
