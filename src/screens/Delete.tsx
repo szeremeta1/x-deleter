@@ -5,7 +5,7 @@ import { AppShell } from '../components/AppShell.js';
 import { ProgressBar } from '../components/ProgressBar.js';
 import { useApp } from '../store/state.js';
 import { filterTweets } from '../filters/apply.js';
-import { ApiClient } from '../api/client.js';
+import { ApiClient, CreditsDepletedError } from '../api/client.js';
 import { createRunLogger } from '../utils/logger.js';
 import { truncate } from '../utils/format.js';
 import type { Tweet } from '../filters/types.js';
@@ -101,6 +101,13 @@ export const Delete: React.FC = () => {
             pushLine(`[fail ${result.status}] ${t.id} ${truncate(result.body ?? '', 80)}`, 'fail');
           }
         } catch (e) {
+          if (e instanceof CreditsDepletedError) {
+            await logger.logResult(t, { ok: false, status: 402, dryRun, error: e.detail });
+            pushLine(`[stopped] X account out of API credits — aborting run.`, 'fail');
+            abortRef.current = true;
+            setAborted(true);
+            break;
+          }
           const msg = e instanceof Error ? e.message : String(e);
           await logger.logResult(t, { ok: false, status: 0, dryRun, error: msg });
           setFailed((n) => n + 1);

@@ -34,7 +34,7 @@ Built with **Node + TypeScript + [Ink](https://github.com/vadimdemedes/ink)** (R
 - [Creating your X developer app](#creating-your-x-developer-app)
 - [Filter reference](#filter-reference)
 - [Safety rails](#safety-rails)
-- [Rate limits](#rate-limits)
+- [Rate limits and credits](#rate-limits-and-credits)
 - [Where your data lives](#where-your-data-lives)
 - [Architecture](#architecture)
 - [Development](#development)
@@ -47,7 +47,7 @@ Built with **Node + TypeScript + [Ink](https://github.com/vadimdemedes/ink)** (R
 
 ## Why this exists
 
-The X API only returns your **last ~3,200 tweets**, and the free tier rate-limits deletes to roughly **17 per 24 hours**. Off-the-shelf "delete all" tools are usually:
+The X API only returns your **last ~3,200 tweets**, and X now charges API credits per call (reads included), so even simple cleanup gets expensive fast. Off-the-shelf "delete all" tools are usually:
 
 - **Dumb** — no preview, no granular filter (delete *everything* or nothing).
 - **Paid** — $7–$15/month for a feature you'd run twice a year.
@@ -203,23 +203,13 @@ The `planned` line is written **before** the API call, so even if you abort mid-
 
 If your filter matches more than 1,000 tweets and you're not in dry-run, the Confirm screen forces a 5-second countdown before unlocking the `DELETE` text input. Plenty of time to think.
 
-### Rate-limit pacing
+## Rate limits and credits
 
-After every API call, x-deleter reads `x-rate-limit-remaining`. If you're at 1 or 0, it sleeps until `x-rate-limit-reset`. Otherwise it waits a configurable minimum (default 2 s) between deletes. You will not get 429'd into oblivion.
+As of 2026, X has moved most developer access to a **Pay Per Use credits model**. Every API call — read, write, delete — debits credits from your account. Free-tier accounts get a small monthly credit allotment; Basic ($200/mo) and Pro ($5000/mo) come with much larger pools or effectively unlimited usage for cleanup-sized runs. Check **Billing → Credits** in the [Developer Console](https://developer.x.com/portal/dashboard) to see your balance.
 
-## Rate limits
+If x-deleter hits a `402 CreditsDepleted` response, it stops gracefully and offers to switch you to **Archive mode**, which reads from your local `tweets.js` and burns zero credits. You'll still need credits to perform actual deletes (each `DELETE /tweets/:id` is one debit), but you can do filtering, previewing, and dry-runs entirely offline.
 
-X API tier limits relevant to this tool, as of 2026:
-
-| Tier | `GET /users/:id/tweets` | `DELETE /tweets/:id` |
-|------|-------------------------|----------------------|
-| Free | ~1 req / 15 min | ~17 / 24 h |
-| Basic ($200/mo) | 60 req / 15 min | high (effectively unlimited for cleanup) |
-| Pro ($5000/mo) | 300 req / 15 min | very high |
-
-For a one-time cleanup of, say, 500 tweets the **free tier just takes ~30 days** — x-deleter will happily run that long, pacing itself, but you can also pause and resume.
-
-For anything bigger, Basic is the sweet spot.
+Older tier-based rate limits (`x-rate-limit-remaining` headers) still exist on top of the credit system. After every API call, x-deleter reads those headers and sleeps until reset if you're near 0. Default delay between deletes is 2 s; you will not get 429'd into oblivion.
 
 ## Where your data lives
 
@@ -297,8 +287,11 @@ The Client Secret is wrong, or you didn't enable OAuth 2.0 in the X app settings
 ### "deleteTweet failed (404)"
 The tweet was already deleted — either by a prior run of this tool, manually, or by X. The audit log will mark these as failed; the tool continues.
 
+### "X account out of API credits" / 402 CreditsDepleted
+X's Pay Per Use plan charges credits for every API call (reads included). When your balance hits zero, the tool stops gracefully and (on the Source screen) offers to switch to Archive mode, which runs entirely offline. Top up credits at **Billing → Credits** in the [Developer Console](https://developer.x.com/portal/dashboard) to keep deleting.
+
 ### "deleteTweet failed (429)"
-You hit the rate limit despite pacing. The tool will keep going on the next run if you ctrl-c and resume — it doesn't have a "skip already-attempted" feature yet, but the audit log lets you reconstruct what's left.
+You hit the per-window rate limit despite pacing. ctrl-c, wait for reset, run again — the audit log lets you reconstruct what's left.
 
 ### Where's the dark/light mode? Where's mouse support?
 Ink doesn't currently do those. If you really want a fancier UI, I'd port to Textual (Python) — but the wizard model is tight enough that I doubt the upgrade is worth it.

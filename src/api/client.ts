@@ -4,6 +4,13 @@ import { refreshTokens, type OAuthClient, type Tokens } from './auth.js';
 
 const API = 'https://api.twitter.com/2';
 
+export class CreditsDepletedError extends Error {
+  constructor(public detail: string) {
+    super(detail);
+    this.name = 'CreditsDepletedError';
+  }
+}
+
 export type Me = {
   id: string;
   username: string;
@@ -52,6 +59,14 @@ export class ApiClient {
     if (rl) {
       this.lastRateLimit = rl;
       this.onRateLimit?.(rl);
+    }
+    if (res.status === 402) {
+      let detail = 'X reports no API credits available on this account.';
+      try {
+        const j = (await res.clone().json()) as { detail?: string };
+        if (j.detail) detail = j.detail;
+      } catch {}
+      throw new CreditsDepletedError(detail);
     }
     return res;
   }

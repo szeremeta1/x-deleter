@@ -5,7 +5,7 @@ import { AppShell } from '../components/AppShell.js';
 import { Menu } from '../components/Menu.js';
 import { TextField } from '../components/TextField.js';
 import { useApp } from '../store/state.js';
-import { ApiClient } from '../api/client.js';
+import { ApiClient, CreditsDepletedError } from '../api/client.js';
 import { parseArchive } from '../archive/parser.js';
 import { dedupeTweets } from '../api/client.js';
 import type { Tweet } from '../filters/types.js';
@@ -29,6 +29,7 @@ export const Source: React.FC = () => {
 
   const [phase, setPhase] = React.useState<Phase>('pick');
   const [progress, setProgress] = React.useState({ fetched: 0, label: '' });
+  const [wasCreditsError, setWasCreditsError] = React.useState(false);
 
   const onPick = (value: 'api' | 'archive' | 'both') => {
     setSource(value);
@@ -81,7 +82,13 @@ export const Source: React.FC = () => {
       setTweets(all);
       setScreen('filters');
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (e instanceof CreditsDepletedError) {
+        setWasCreditsError(true);
+        setError(`X reports your account has no API credits remaining: ${e.detail} Switch to archive mode to continue without API calls.`);
+      } else {
+        setWasCreditsError(false);
+        setError(e instanceof Error ? e.message : String(e));
+      }
       setPhase('error');
     }
   };
@@ -100,17 +107,34 @@ export const Source: React.FC = () => {
   }
 
   if (phase === 'error') {
+    const items = wasCreditsError
+      ? [
+          { label: 'Switch to Archive mode (no credits used)', value: 'switch-archive' as const },
+          { label: 'Try again (will use credits)', value: 'retry' as const },
+          { label: 'Back to auth', value: 'auth' as const },
+        ]
+      : [
+          { label: 'Try again', value: 'retry' as const },
+          { label: 'Back to auth', value: 'auth' as const },
+        ];
     return (
-      <AppShell step="Source" hints="press enter to try again">
+      <AppShell step="Source" hints="↑/↓ select · enter confirm">
         <Box flexDirection="column">
           <Text color="red">{errorMessage}</Text>
           <Box marginTop={1}>
             <Menu
-              items={[
-                { label: 'Try again', value: 'retry' },
-                { label: 'Back to auth', value: 'auth' },
-              ]}
-              onSelect={(v) => (v === 'retry' ? setPhase('pick') : setScreen('auth'))}
+              items={items}
+              onSelect={(v) => {
+                if (v === 'switch-archive') {
+                  setWasCreditsError(false);
+                  setSource('archive');
+                  setPhase('archivePath');
+                } else if (v === 'retry') {
+                  setPhase('pick');
+                } else {
+                  setScreen('auth');
+                }
+              }}
             />
           </Box>
         </Box>
@@ -143,11 +167,14 @@ export const Source: React.FC = () => {
       <Box flexDirection="column">
         <Text>Where should we read your tweets from?</Text>
         <Box marginTop={1}>
+          <Text dimColor>X charges API credits per call. Archive reads from a local file — no credits used.</Text>
+        </Box>
+        <Box marginTop={1}>
           <Menu
             items={[
-              { label: 'Live API (last ~3200 tweets)', value: 'api' },
-              { label: 'Archive file (tweets.js) — covers your full history', value: 'archive' },
-              { label: 'Both — combine and dedupe by ID', value: 'both' },
+              { label: 'Archive file (tweets.js) — full history, no credits used', value: 'archive' },
+              { label: 'Live API (last ~3200 tweets) — uses X API credits', value: 'api' },
+              { label: 'Both — combined and deduped (uses credits)', value: 'both' },
             ]}
             onSelect={onPick}
           />
